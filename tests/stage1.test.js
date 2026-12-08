@@ -6,26 +6,31 @@ const request = require('supertest');
 const { createPool } = require('../src/db');
 const { runMigrations } = require('../src/migrate');
 const { createApp } = require('../src/app');
+const { getValidatedTestDatabaseUrl, resetTestSchema } = require('./helpers/db');
 
-const testDbUrl = process.env.TEST_DATABASE_URL;
-if (!testDbUrl) {
-  throw new Error(
-    'TEST_DATABASE_URL is required to run tests. Refusing to run against production/default DB.'
-  );
-}
+describe('Test DB Guard', () => {
+  it('refuses a URL equal to DATABASE_URL or lacking "test" in the database name', () => {
+    assert.throws(
+      () =>
+        getValidatedTestDatabaseUrl(
+          'postgres://postgres:postgres@localhost:5432/trustvault_test',
+          'postgres://postgres:postgres@localhost:5432/trustvault_test'
+        ),
+      /must not equal DATABASE_URL/
+    );
 
-if (process.env.DATABASE_URL && testDbUrl === process.env.DATABASE_URL) {
-  throw new Error(
-    'TEST_DATABASE_URL must not equal DATABASE_URL. Refusing to run tests.'
-  );
-}
+    assert.throws(
+      () =>
+        getValidatedTestDatabaseUrl(
+          'postgres://postgres:postgres@localhost:5432/trustvault_prod',
+          'postgres://postgres:postgres@localhost:5432/trustvault'
+        ),
+      /must contain "test"/
+    );
+  });
+});
 
-const parsedDbName = new URL(testDbUrl).pathname.replace(/^\//, '');
-if (!parsedDbName.toLowerCase().includes('test')) {
-  throw new Error(
-    `TEST_DATABASE_URL database name ("${parsedDbName}") must contain "test". Refusing to run tests.`
-  );
-}
+const testDbUrl = getValidatedTestDatabaseUrl();
 
 describe('Stage 1: Database, Migrations, and Health Check', () => {
   let pool;
@@ -38,7 +43,7 @@ describe('Stage 1: Database, Migrations, and Health Check', () => {
   });
 
   beforeEach(async () => {
-    await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await resetTestSchema(pool);
   });
 
   after(async () => {
