@@ -14,3 +14,18 @@
 ### Assumptions
 - `001_initial_schema.sql` has not been applied to any live database prior to the index additions.
 - `pg_advisory_lock(742819)` is dedicated to schema migrations.
+
+## Stage 2
+
+### Mistakes Made or Fixed
+- Generated `createdAt` *after* acquiring `pg_advisory_xact_lock` in `src/audit.js` so timestamps are strictly ordered with `seq` under concurrency.
+- Added strict action whitelisting (`ALLOWED_ACTIONS`) and recursive `details` validation/canonicalisation (rejecting `NaN`, `Infinity`, `undefined`, `Date`, functions, and non-plain objects) before hashing.
+- Added `verifyChain()` gap detection and `npm run verify-audit` CLI printing `{ ok, firstBrokenSeq, count, latestEntryHash }`.
+
+### Risky Ideas Rejected
+- **Using a PostgreSQL `SERIAL`/`BIGSERIAL` sequence for `seq`**: Rejected because rolled-back transactions leave sequence gaps, which `verifyChain()` treats as deleted rows.
+- **Relying only on row-level triggers**: Rejected because `TRUNCATE` bypasses row-level triggers; added a separate `BEFORE TRUNCATE ... FOR EACH STATEMENT` trigger.
+
+### Assumptions
+- `record(client, entry)` is always called with an active transaction `client` running under `READ COMMITTED` isolation; the `PRIMARY KEY` on `seq` is the hard backstop against forks.
+- Known limit (per `BRIEF.md`): deleting the very last row of `audit_log` (if triggers are bypassed by a superuser) is not detected by `verifyChain()`, mitigated by printing `latestEntryHash` in `npm run verify-audit`.

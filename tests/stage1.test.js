@@ -54,12 +54,12 @@ describe('Stage 1: Database, Migrations, and Health Check', () => {
 
   it('runs migrations idempotently when executed twice', async () => {
     const first = await runMigrations(pool);
-    assert.deepEqual(first.applied, ['001_initial_schema.sql']);
+    assert.deepEqual(first.applied, ['001_initial_schema.sql', '002_audit_log.sql']);
     assert.deepEqual(first.skipped, []);
 
     const second = await runMigrations(pool);
     assert.deepEqual(second.applied, []);
-    assert.deepEqual(second.skipped, ['001_initial_schema.sql']);
+    assert.deepEqual(second.skipped, ['001_initial_schema.sql', '002_audit_log.sql']);
   });
 
   it('GET /health returns 200 ok when DB is connected', async () => {
