@@ -1,8 +1,36 @@
+const path = require('node:path');
 const express = require('express');
+const helmet = require('helmet');
+const session = require('express-session');
+const pgSession = require('connect-pg-simple')(session);
+const { csrfSync } = require('csrf-sync');
+const rateLimit = require('express-rate-limit');
 const { getPool } = require('./db');
+const { createAuthRouter } = require('./routes/auth');
+const { requireLogin } = require('./middleware/auth');
 
-function createApp(pool = getPool()) {
+const DEV_DEFAULT_SECRET = 'change-me-to-a-long-random-secret';
+
+function createApp(pool = getPool(), options = {}) {
+  const isProd = process.env.NODE_ENV === 'production';
+  const sessionSecret = process.env.SESSION_SECRET || (isProd ? '' : DEV_DEFAULT_SECRET);
+
+  if (isProd && (!sessionSecret || sessionSecret === DEV_DEFAULT_SECRET)) {
+    throw new Error(
+      'SESSION_SECRET must be set to a strong secret in production (not the dev default).'
+    );
+  }
+
   const app = express();
+
+  // Trust reverse proxy in both dev and production so req.ip is the real client IP
+  // and Secure cookies work behind Render/Railway proxies.
+  app.set('trust proxy', 1);
+  app.set('view engine', 'ejs');
+  app.set('views', path.join(__dirname, 'views'));
+
+  app.use(helmet());
+  app.use(express.urlencoded({ extended: false }));
 
   app.get('/health', async (req, res) => {
     try {
@@ -11,6 +39,52 @@ function createApp(pool = getPool()) {
     } catch (err) {
       res.status(503).json({ status: 'error', db: 'disconnected' });
     }
+  });
+
+  app.use(
+    session({
+      store: new pgSession({
+        pool,
+        tableName: 'session',
+        createTableIfMissing: false,
+      }),
+      secret: sessionSecret,
+      resave: false,
+      saveUninitialized: false,
+      cookie: {
+        httpOnly: true,
+        secure: isProd,
+        sameSite: 'lax',
+        maxAge: 24 * 60 * 60 * 1000,
+      },
+    })
+  );
+
+  const { csrfSynchronisedProtection } = csrfSync({
+    getTokenFromRequest: (req) => req.body && req.body._csrf,
+  });
+
+  app.use(csrfSynchronisedProtection);
+
+  app.use((req, res, next) => {
+    res.locals.csrfToken = req.csrfToken();
+    next();
+  });
+
+  const authLimiter =
+    options.authLimiter ||
+    rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 10,
+      standardHeaders: true,
+      legacyHeaders: false,
+      // Keyed by req.ip (real client IP via trust proxy); no per-email limit.
+    });
+
+  app.use(createAuthRouter(pool, { recordFn: options.recordFn, authLimiter }));
+
+  app.get('/', requireLogin(pool), (req, res) => {
+    res.status(200).send(`Logged in as ${req.user.email}`);
   });
 
   return app;

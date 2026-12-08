@@ -29,3 +29,20 @@
 ### Assumptions
 - `record(client, entry)` is always called with an active transaction `client` running under `READ COMMITTED` isolation; the `PRIMARY KEY` on `seq` is the hard backstop against forks.
 - Known limit (per `BRIEF.md`): deleting the very last row of `audit_log` (if triggers are bypassed by a superuser) is not detected by `verifyChain()`, mitigated by printing `latestEntryHash` in `npm run verify-audit`.
+
+## Stage 3
+
+### Mistakes Made or Fixed
+- Used `csrf-sync` instead of deprecated `csurf`, storing CSRF secrets in the Postgres-backed `express-session`.
+- Used `bcryptjs` (pure JS) instead of native `argon2`/`bcrypt` to avoid Windows C++ build tool issues.
+- Configured `app.set('trust proxy', 1)` in both dev and production so `req.ip` reflects the real client IP for rate limiting and `Secure` cookies work behind Render/Railway proxies.
+- Refuses to start in `production` if `SESSION_SECRET` is missing or equals the dev default.
+
+### Risky Ideas Rejected
+- **Auditing rate-limited or validation-failed requests**: Rejected per `BRIEF.md` (no such action exists) and to prevent unauthenticated log-flooding.
+- **Issuing a session before `record()` commits**: Rejected; `signup` and `login` commit the audit entry first, and return `500` if `record()` or session `regenerate`/`save` fails.
+- **Per-email rate limiting**: Not added (IP-only rate limit of 10 requests per 15 minutes on `POST /login` and `POST /signup`).
+
+### Assumptions
+- `login_failed` logs `{ email }` only when `email` passes email validation (capped at 254 chars), otherwise `{}`.
+- `requireLogin` queries `users` on every request and destroys the session if the user row no longer exists.

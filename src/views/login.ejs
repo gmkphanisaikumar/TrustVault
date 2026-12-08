@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Log In - TrustVault</title>
+</head>
+<body>
+  <h1>Log In</h1>
+  <% if (error) { %>
+    <p role="alert"><%= error %></p>
+  <% } %>
+  <form method="POST" action="/login">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div>
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" required maxlength="254" value="<%= email || '' %>">
+    </div>
+    <div>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" required>
+    </div>
+    <button type="submit">Log In</button>
+  </form>
+  <p><a href="/signup">Sign up</a></p>
+</body>
+</html>
