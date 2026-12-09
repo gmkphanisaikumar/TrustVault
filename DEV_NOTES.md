@@ -99,3 +99,10 @@
 - **Storage is not freed on soft delete**: `documents.content` is `bytea NOT NULL`, so soft-deleting (`deleted_at = NOW()`) preserves the bytes in the database.
 - **Failed logins are excluded from "My activity"**: `login_failed` rows have `actor_user_id = NULL` (since they occur before sign-in), so `GET /activity` (`WHERE actor_user_id = $1`) does not list them.
 - **Relative actor labels**: `GET /documents/:id/audit` labels actors relative to the viewer (`"you"`, `"a user with access"`, `"another user"`, `"system"`) without exposing emails or raw UUIDs.
+
+## Stage 10
+
+### Startup Hardening & Documentation
+- Extracted `validateConfig(env)` into `src/config.js` (called by both `createApp` and `start`), enforcing `DATABASE_URL` and `SESSION_SECRET` (>= 32 chars, not the `.env.example` placeholder) in `production`, and making `trust proxy` configurable via `TRUST_PROXY` (default `1`).
+- Confirmed session cookies in production are `httpOnly: true`, `secure: true`, `sameSite: 'lax'`.
+- Created `README.md`, `AUTHZ_WALKTHROUGH.md`, and `DEPLOY_CHECKLIST.md`.
