@@ -20,7 +20,17 @@
     <% if (canDownload) { %>
       <a href="/documents/<%= doc.id %>/download">Download</a>
     <% } %>
+    <% if (canReadAudit) { %>
+      <a href="/documents/<%= doc.id %>/audit">Audit Log</a>
+    <% } %>
   </div>
+
+  <% if (canDelete) { %>
+    <form method="POST" action="/documents/<%= doc.id %>/delete">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <button type="submit">Delete Document</button>
+    </form>
+  <% } %>
 
   <% if (canShare) { %>
     <section>

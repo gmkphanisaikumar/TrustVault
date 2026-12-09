@@ -91,3 +91,11 @@
 ### Known Limits
 - **Memory bounds**: Each `/view` or `/download` loads up to 10 MB into memory per request; mitigated by `downloadLimiter` (60 per 15 min per user) and no Range request support.
 - **In-flight revoke window**: A request that has already passed `authorize()` and committed its `view`/`download` audit entry before a `revoke` commits will finish sending its buffered bytes; the next request is denied.
+
+## Stage 8
+
+### Design Decisions & Known Limits
+- **Reading the audit log is not itself audited**: `BRIEF.md` defines no `read_audit` action in `audit_log`.
+- **Storage is not freed on soft delete**: `documents.content` is `bytea NOT NULL`, so soft-deleting (`deleted_at = NOW()`) preserves the bytes in the database.
+- **Failed logins are excluded from "My activity"**: `login_failed` rows have `actor_user_id = NULL` (since they occur before sign-in), so `GET /activity` (`WHERE actor_user_id = $1`) does not list them.
+- **Relative actor labels**: `GET /documents/:id/audit` labels actors relative to the viewer (`"you"`, `"a user with access"`, `"another user"`, `"system"`) without exposing emails or raw UUIDs.

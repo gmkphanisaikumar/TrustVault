@@ -257,4 +257,88 @@ describe('Stage 7: View & Download', () => {
     assert.equal(dlRes.status, 500);
     assert.ok(!dlRes.text.includes('top-secret-bytes'));
   });
+
+  it('HEAD /view and /download return 405 Allow: GET with zero audit entries for all actors', async () => {
+    const app = createApp(pool);
+    const owner = await signupAndLogin(app, 'owner@example.com');
+    const viewGrantee = await signupAndLogin(app, 'view@example.com');
+    const downloadGrantee = await signupAndLogin(app, 'download@example.com');
+    const stranger = await signupAndLogin(app, 'stranger@example.com');
+
+    const docId = await uploadDoc(owner, 'note.txt', Buffer.from('hello'));
+    const detail = await owner.get(`/documents/${docId}`);
+    const csrf = extractCsrfToken(detail.text);
+
+    await owner.post(`/documents/${docId}/share`).type('form').send({
+      _csrf: csrf,
+      email: 'view@example.com',
+      level: 'view',
+    });
+    await owner.post(`/documents/${docId}/share`).type('form').send({
+      _csrf: csrf,
+      email: 'download@example.com',
+      level: 'download',
+    });
+
+    for (const actor of [owner, viewGrantee, downloadGrantee, stranger]) {
+      for (const path of [`/documents/${docId}/view`, `/documents/${docId}/download`]) {
+        const { rows: before } = await pool.query('SELECT COUNT(*) FROM audit_log');
+        const res = await actor.head(path);
+        assert.equal(res.status, 405);
+        assert.equal(res.headers.allow, 'GET');
+        const { rows: after } = await pool.query('SELECT COUNT(*) FROM audit_log');
+        assert.equal(after[0].count, before[0].count);
+      }
+    }
+  });
+
+  it('writes exactly one view/download audit entry with actor, document_id, and {sizeBytes, mimeType} only', async () => {
+    const app = createApp(pool);
+    const owner = await signupAndLogin(app, 'owner@example.com');
+    const docId = await uploadDoc(owner, 'secret-name.txt', Buffer.from('12345'));
+
+    const { rows: ownerRows } = await pool.query(
+      "SELECT id FROM users WHERE email = 'owner@example.com'"
+    );
+    const ownerId = ownerRows[0].id;
+
+    const vRes = await owner.get(`/documents/${docId}/view`);
+    assert.equal(vRes.status, 200);
+
+    const dRes = await owner.get(`/documents/${docId}/download`);
+    assert.equal(dRes.status, 200);
+
+    const { rows: logs } = await pool.query(
+      "SELECT action, actor_user_id, document_id, details FROM audit_log WHERE action IN ('view', 'download') ORDER BY seq ASC"
+    );
+    assert.equal(logs.length, 2);
+    assert.equal(logs[0].action, 'view');
+    assert.equal(logs[0].actor_user_id, ownerId);
+    assert.equal(logs[0].document_id, docId);
+    assert.deepEqual(logs[0].details, { sizeBytes: 5, mimeType: 'text/plain' });
+
+    assert.equal(logs[1].action, 'download');
+    assert.equal(logs[1].actor_user_id, ownerId);
+    assert.equal(logs[1].document_id, docId);
+    assert.deepEqual(logs[1].details, { sizeBytes: 5, mimeType: 'text/plain' });
+  });
+
+  it('unauthenticated GET /view and /download redirect to /login and add no audit entry', async () => {
+    const app = createApp(pool);
+    const owner = await signupAndLogin(app, 'owner@example.com');
+    const docId = await uploadDoc(owner, 'note.txt', Buffer.from('hello'));
+
+    const { rows: before } = await pool.query('SELECT COUNT(*) FROM audit_log');
+
+    const vRes = await request(app).get(`/documents/${docId}/view`);
+    assert.equal(vRes.status, 302);
+    assert.equal(vRes.headers.location, '/login');
+
+    const dRes = await request(app).get(`/documents/${docId}/download`);
+    assert.equal(dRes.status, 302);
+    assert.equal(dRes.headers.location, '/login');
+
+    const { rows: after } = await pool.query('SELECT COUNT(*) FROM audit_log');
+    assert.equal(after[0].count, before[0].count);
+  });
 });

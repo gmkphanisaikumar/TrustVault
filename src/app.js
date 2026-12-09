@@ -8,6 +8,7 @@ const rateLimit = require('express-rate-limit');
 const { getPool } = require('./db');
 const { createAuthRouter } = require('./routes/auth');
 const { createDocumentsRouter } = require('./routes/documents');
+const { createAuditRouter } = require('./routes/audit');
 const { requireLogin } = require('./middleware/auth');
 const { sendNotFound } = require('./authz');
 
@@ -135,6 +136,29 @@ function createApp(pool = getPool(), options = {}) {
       keyGenerator: (req) => (req.user ? req.user.id : req.ip),
     });
 
+  const activityLimiter =
+    options.activityLimiter ||
+    rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 60,
+      standardHeaders: true,
+      legacyHeaders: false,
+      validate: { keyGeneratorIpFallback: false },
+      keyGenerator: (req) => (req.user ? req.user.id : req.ip),
+    });
+
+  const verifyLimiter =
+    options.verifyLimiter ||
+    rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 10,
+      standardHeaders: true,
+      legacyHeaders: false,
+      validate: { keyGeneratorIpFallback: false },
+      keyGenerator: (req) => (req.user ? req.user.id : req.ip),
+      handler: (req, res) => res.status(429).type('text/plain').send('Too many requests.'),
+    });
+
   app.use(createAuthRouter(pool, { recordFn: options.recordFn, authLimiter }));
   app.use(
     '/documents',
@@ -147,6 +171,7 @@ function createApp(pool = getPool(), options = {}) {
       downloadLimiter,
     })
   );
+  app.use(createAuditRouter(pool, { activityLimiter, verifyLimiter }));
 
   app.get('/', requireLogin(pool), (req, res) => {
     res.status(200).send(`Logged in as ${req.user.email}`);

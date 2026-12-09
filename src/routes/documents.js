@@ -17,6 +17,32 @@ const INLINE_MIME_TYPES = new Set([
   'text/plain',
 ]);
 
+function parseCursorPagination(query) {
+  let limit = 50;
+  if (query.limit !== undefined) {
+    if (!/^\d+$/.test(String(query.limit))) {
+      return { error: 'Invalid limit.' };
+    }
+    limit = Number(query.limit);
+    if (limit < 1 || limit > 100) {
+      return { error: 'Limit must be between 1 and 100.' };
+    }
+  }
+
+  let cursor = null;
+  if (query.cursor !== undefined) {
+    if (!/^\d+$/.test(String(query.cursor))) {
+      return { error: 'Invalid cursor.' };
+    }
+    cursor = Number(query.cursor);
+    if (cursor < 1) {
+      return { error: 'Cursor must be a positive integer.' };
+    }
+  }
+
+  return { limit, cursor };
+}
+
 function buildContentDispositionAttachment(filename) {
   const asciiFallback = String(filename || 'download')
     .replace(/[^\x20-\x7e]/g, '_')
@@ -254,6 +280,8 @@ function createDocumentsRouter(
         // UI hint only; never calls denyAndLog or the wrapper.
         const shareAuth = await authorize(client, req.user.id, doc.id, 'share');
         const downloadAuth = await authorize(client, req.user.id, doc.id, 'download');
+        const deleteAuth = await authorize(client, req.user.id, doc.id, 'delete');
+        const auditAuth = await authorize(client, req.user.id, doc.id, 'read_audit');
         let grantees = [];
         if (shareAuth.allowed) {
           const { rows: granteeRows } = await client.query(
@@ -275,6 +303,8 @@ function createDocumentsRouter(
               doc,
               canShare: shareAuth.allowed,
               canDownload: downloadAuth.allowed,
+              canDelete: deleteAuth.allowed,
+              canReadAudit: auditAuth.allowed,
               canViewInline: INLINE_MIME_TYPES.has(doc.mime_type),
               accessLevel: auth.level,
               grantees,
@@ -533,12 +563,123 @@ function createDocumentsRouter(
     )
   );
 
+  router.post(
+    '/:id/delete',
+    withAuthorizedDocument(
+      pool,
+      'delete',
+      async (req, { client }) => {
+        const { rows: lockedRows } = await client.query(
+          'SELECT id, size_bytes FROM documents WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+          [req.params.id]
+        );
+        if (lockedRows.length === 0) {
+          return {
+            status: 404,
+            headers: { 'Content-Type': 'text/plain' },
+            body: 'Not Found',
+          };
+        }
+
+        await client.query(
+          'UPDATE documents SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL',
+          [req.params.id]
+        );
+
+        await effectiveRecord(client, {
+          actorUserId: req.user.id,
+          action: 'delete',
+          documentId: req.params.id,
+          details: { sizeBytes: lockedRows[0].size_bytes },
+        });
+
+        return {
+          status: 302,
+          redirect: '/documents',
+        };
+      },
+      { routeName: 'POST /documents/:id/delete' }
+    )
+  );
+
+  router.get(
+    '/:id/audit',
+    withAuthorizedDocument(
+      pool,
+      'read_audit',
+      async (req, { client }) => {
+        const parsed = parseCursorPagination(req.query);
+        if (parsed.error) {
+          return {
+            status: 400,
+            headers: { 'Content-Type': 'text/plain' },
+            body: parsed.error,
+          };
+        }
+
+        const { limit, cursor } = parsed;
+        const params = [req.params.id];
+        let sql = `
+          SELECT seq, created_at, actor_user_id, action
+          FROM audit_log
+          WHERE document_id = $1
+        `;
+        if (cursor !== null) {
+          params.push(cursor);
+          sql += ` AND seq < $${params.length}`;
+        }
+        params.push(limit);
+        sql += ` ORDER BY seq DESC LIMIT $${params.length}`;
+
+        const [{ rows }, { rows: permRows }] = await Promise.all([
+          client.query(sql, params),
+          client.query('SELECT user_id FROM permissions WHERE document_id = $1', [req.params.id]),
+        ]);
+
+        const granteeSet = new Set(permRows.map((r) => r.user_id));
+        const entries = rows.map((row) => {
+          let actorLabel = 'another user';
+          if (row.actor_user_id === null) {
+            actorLabel = 'system';
+          } else if (row.actor_user_id === req.user.id) {
+            actorLabel = 'you';
+          } else if (granteeSet.has(row.actor_user_id)) {
+            actorLabel = 'a user with access';
+          }
+          return {
+            seq: row.seq,
+            createdAt: new Date(row.created_at).toISOString(),
+            actorLabel,
+            action: row.action,
+          };
+        });
+
+        const nextCursor = rows.length === limit ? rows[rows.length - 1].seq : null;
+
+        return {
+          status: 200,
+          render: {
+            view: 'documents/audit',
+            locals: {
+              documentId: req.params.id,
+              entries,
+              nextCursor,
+              limit,
+            },
+          },
+        };
+      },
+      { routeName: 'GET /documents/:id/audit' }
+    )
+  );
+
   return router;
 }
 
 module.exports = {
   LIST_OWNED_SQL,
   LIST_SHARED_SQL,
+  parseCursorPagination,
   sanitizeFilename,
   detectMimeType,
   createDocumentsRouter,

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>My Activity - TrustVault</title>
+</head>
+<body>
+  <h1>My Activity</h1>
+  <p>Note: Failed login attempts are not listed here because they occur before sign-in.</p>
+  <% if (entries.length === 0) { %>
+    <p>No activity recorded yet.</p>
+  <% } else { %>
+    <ul>
+      <% for (const e of entries) { %>
+        <li>#<%= e.seq %> — <%= e.createdAt %> — <%= e.action %><% if (e.documentId) { %> (document <%= e.documentId %>)<% } %></li>
+      <% } %>
+    </ul>
+  <% } %>
+  <% if (nextCursor) { %>
+    <p><a href="/activity?cursor=<%= nextCursor %>&limit=<%= limit %>">Older entries</a></p>
+  <% } %>
+  <p><a href="/documents">Back to documents</a></p>
+</body>
+</html>

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Document Audit Log - TrustVault</title>
+</head>
+<body>
+  <h1>Document Audit Log</h1>
+  <% if (entries.length === 0) { %>
+    <p>No audit entries.</p>
+  <% } else { %>
+    <ul>
+      <% for (const e of entries) { %>
+        <li>#<%= e.seq %> — <%= e.createdAt %> — <%= e.actorLabel %> — <%= e.action %></li>
+      <% } %>
+    </ul>
+  <% } %>
+  <% if (nextCursor) { %>
+    <p><a href="/documents/<%= documentId %>/audit?cursor=<%= nextCursor %>&limit=<%= limit %>">Older entries</a></p>
+  <% } %>
+  <p><a href="/documents">Back to documents</a></p>
+</body>
+</html>
