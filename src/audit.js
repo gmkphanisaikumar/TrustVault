@@ -2,6 +2,17 @@ const crypto = require('node:crypto');
 
 const AUDIT_LOCK_ID = 918273;
 const GENESIS_HASH = 'GENESIS';
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function normalizeOptionalUuid(value, fieldName) {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value !== 'string' || !UUID_REGEX.test(value)) {
+    throw new Error(`Invalid UUID for ${fieldName}`);
+  }
+  return value.toLowerCase();
+}
 
 const ALLOWED_ACTIONS = new Set([
   'signup',
@@ -85,6 +96,9 @@ async function record(client, { actorUserId = null, action, documentId = null, d
     throw new Error(`Invalid audit action: "${action}"`);
   }
 
+  const normalizedActorId = normalizeOptionalUuid(actorUserId, 'actorUserId');
+  const normalizedDocId = normalizeOptionalUuid(documentId, 'documentId');
+
   const rawDetails = details === undefined || details === null ? {} : details;
   if (!isPlainObject(rawDetails)) {
     throw new Error('Audit details must be a plain object');
@@ -107,9 +121,9 @@ async function record(client, { actorUserId = null, action, documentId = null, d
     prevHash,
     seq,
     createdAt,
-    actorUserId,
+    actorUserId: normalizedActorId,
     action,
-    documentId,
+    documentId: normalizedDocId,
     canonicalDetails,
   });
 
@@ -119,9 +133,9 @@ async function record(client, { actorUserId = null, action, documentId = null, d
     [
       seq,
       createdAt,
-      actorUserId ?? null,
+      normalizedActorId,
       action,
-      documentId ?? null,
+      normalizedDocId,
       JSON.stringify(canonicalDetails),
       prevHash,
       entryHash,

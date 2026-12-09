@@ -179,6 +179,22 @@ function createApp(pool = getPool(), options = {}) {
 
   app.use((req, res) => sendNotFound(res));
 
+  // Final error handler: never leak stack traces or file paths to the client.
+  app.use((err, req, res, next) => {
+    if (res.headersSent) {
+      return next(err);
+    }
+    console.error('[error]', req.method, req.path, err.message);
+    const status = err.status || err.statusCode;
+    if (status === 403 || err.code === 'EBADCSRFTOKEN') {
+      return res.status(403).type('text/plain').send('Forbidden');
+    }
+    if (status === 400 || err.type === 'entity.parse.failed') {
+      return res.status(400).type('text/plain').send('Bad Request');
+    }
+    return res.status(500).type('text/plain').send('Internal Server Error');
+  });
+
   return app;
 }
 
