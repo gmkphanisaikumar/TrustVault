@@ -6,29 +6,23 @@ const pgSession = require('connect-pg-simple')(session);
 const { csrfSync } = require('csrf-sync');
 const rateLimit = require('express-rate-limit');
 const { getPool } = require('./db');
+const { validateConfig } = require('./config');
 const { createAuthRouter } = require('./routes/auth');
 const { createDocumentsRouter } = require('./routes/documents');
 const { createAuditRouter } = require('./routes/audit');
 const { requireLogin } = require('./middleware/auth');
 const { sendNotFound } = require('./authz');
 
-const DEV_DEFAULT_SECRET = 'change-me-to-a-long-random-secret';
-
 function createApp(pool = getPool(), options = {}) {
-  const isProd = process.env.NODE_ENV === 'production';
-  const sessionSecret = process.env.SESSION_SECRET || (isProd ? '' : DEV_DEFAULT_SECRET);
-
-  if (isProd && (!sessionSecret || sessionSecret === DEV_DEFAULT_SECRET)) {
-    throw new Error(
-      'SESSION_SECRET must be set to a strong secret in production (not the dev default).'
-    );
-  }
+  const config = validateConfig();
+  const isProd = config.isProd;
+  const sessionSecret = config.sessionSecret;
 
   const app = express();
 
-  // Trust reverse proxy in both dev and production so req.ip is the real client IP
+  // Trust reverse proxy (configurable via TRUST_PROXY, default 1) so req.ip is the real client IP
   // and Secure cookies work behind Render/Railway proxies.
-  app.set('trust proxy', 1);
+  app.set('trust proxy', config.trustProxy);
   app.set('etag', false);
   app.set('view engine', 'ejs');
   app.set('views', path.join(__dirname, 'views'));

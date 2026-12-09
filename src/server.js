@@ -1,16 +1,18 @@
 require('dotenv').config();
 
 const { getPool, closePool } = require('./db');
+const { validateConfig } = require('./config');
 const { runMigrations } = require('./migrate');
 const { createApp } = require('./app');
 
 async function start() {
+  const config = validateConfig();
   const pool = getPool();
   const result = await runMigrations(pool);
   console.log('Migrations complete:', result);
 
   const app = createApp(pool);
-  const port = Number(process.env.PORT) || 3000;
+  const port = config.port;
 
   const server = app.listen(port, () => {
     console.log(`TrustVault listening on port ${port}`);
