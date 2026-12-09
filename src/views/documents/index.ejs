@@ -1,54 +1,70 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>My Documents - TrustVault</title>
-</head>
-<body>
-  <h1>Documents</h1>
-  <% if (error) { %>
-    <p role="alert"><%= error %></p>
-  <% } %>
+<%- include('../partials/header', { title: 'My Documents', authenticated: true }) %>
+<% if (error) { %>
+  <p role="alert" class="alert-error"><%= error %></p>
+<% } %>
 
-  <section>
-    <h2>Upload Document</h2>
-    <form method="POST" action="/documents" enctype="multipart/form-data">
-      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+<section class="card">
+  <h2>Upload Document</h2>
+  <form method="POST" action="/documents" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="form-group">
       <input type="file" name="file" required>
-      <button type="submit">Upload</button>
-    </form>
-  </section>
+    </div>
+    <button type="submit">Upload</button>
+  </form>
+</section>
 
-  <section>
-    <h2>Owned by me</h2>
-    <% if (owned.length === 0) { %>
-      <p>No documents uploaded yet.</p>
-    <% } else { %>
-      <ul>
+<section class="card">
+  <h2>Owned by me</h2>
+  <% if (owned.length === 0) { %>
+    <p>No documents uploaded yet.</p>
+  <% } else { %>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Size</th>
+        </tr>
+      </thead>
+      <tbody>
         <% for (const doc of owned) { %>
-          <li>
-            <a href="/documents/<%= doc.id %>"><%= doc.original_name %></a>
-            (<%= doc.mime_type %>, <%= doc.size_bytes %> bytes)
-          </li>
+          <tr>
+            <td><a href="/documents/<%= doc.id %>"><%= doc.original_name %></a></td>
+            <td><%= doc.mime_type %></td>
+            <td><%= doc.size_bytes %> bytes</td>
+          </tr>
         <% } %>
-      </ul>
-    <% } %>
-  </section>
+      </tbody>
+    </table>
+  <% } %>
+</section>
 
-  <section>
-    <h2>Shared with me</h2>
-    <% if (shared.length === 0) { %>
-      <p>No documents shared with you.</p>
-    <% } else { %>
-      <ul>
+<section class="card">
+  <h2>Shared with me</h2>
+  <% if (shared.length === 0) { %>
+    <p>No documents shared with you.</p>
+  <% } else { %>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Access</th>
+          <th>Type</th>
+          <th>Size</th>
+        </tr>
+      </thead>
+      <tbody>
         <% for (const doc of shared) { %>
-          <li>
-            <a href="/documents/<%= doc.id %>"><%= doc.original_name %></a>
-            [<%= doc.level %>] (<%= doc.mime_type %>, <%= doc.size_bytes %> bytes)
-          </li>
+          <tr>
+            <td><a href="/documents/<%= doc.id %>"><%= doc.original_name %></a></td>
+            <td><%= doc.level %></td>
+            <td><%= doc.mime_type %></td>
+            <td><%= doc.size_bytes %> bytes</td>
+          </tr>
         <% } %>
-      </ul>
-    <% } %>
-  </section>
-</body>
-</html>
+      </tbody>
+    </table>
+  <% } %>
+</section>
+<%- include('../partials/footer') %>

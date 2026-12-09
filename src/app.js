@@ -28,6 +28,15 @@ function createApp(pool = getPool(), options = {}) {
   app.set('views', path.join(__dirname, 'views'));
 
   app.use(helmet());
+  app.use(
+    express.static(path.join(__dirname, '..', 'public'), {
+      index: false,
+      dotfiles: 'ignore',
+      redirect: false,
+      fallthrough: true,
+      maxAge: '1h',
+    })
+  );
   app.use(express.urlencoded({ extended: false }));
 
   app.get('/health', async (req, res) => {

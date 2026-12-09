@@ -1,23 +1,33 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>Document Audit Log - TrustVault</title>
-</head>
-<body>
+<%- include('../partials/header', { title: 'Document Audit Log', authenticated: true }) %>
+<section class="card">
   <h1>Document Audit Log</h1>
   <% if (entries.length === 0) { %>
     <p>No audit entries.</p>
   <% } else { %>
-    <ul>
-      <% for (const e of entries) { %>
-        <li>#<%= e.seq %> — <%= e.createdAt %> — <%= e.actorLabel %> — <%= e.action %></li>
-      <% } %>
-    </ul>
+    <table>
+      <thead>
+        <tr>
+          <th>Seq</th>
+          <th>Time</th>
+          <th>Actor</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const e of entries) { %>
+          <tr>
+            <td>#<%= e.seq %></td>
+            <td><%= e.createdAt %></td>
+            <td><%= e.actorLabel %></td>
+            <td><%= e.action %></td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
   <% } %>
   <% if (nextCursor) { %>
     <p><a href="/documents/<%= documentId %>/audit?cursor=<%= nextCursor %>&limit=<%= limit %>">Older entries</a></p>
   <% } %>
-  <p><a href="/documents">Back to documents</a></p>
-</body>
-</html>
+</section>
+<p><a href="/documents">Back to documents</a></p>
+<%- include('../partials/footer') %>

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= title %> - TrustVault</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="<%= authenticated ? '/documents' : '/login' %>">TrustVault</a>
+      <nav class="nav-links">
+        <% if (authenticated) { %>
+          <a href="/documents">My documents</a>
+          <a href="/activity">My activity</a>
+          <a href="/audit/verify">Check audit chain</a>
+          <% if (typeof csrfToken !== 'undefined' && csrfToken) { %>
+            <form method="POST" action="/logout" class="inline-form">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button type="submit" class="btn-secondary btn-sm">Log out</button>
+            </form>
+          <% } %>
+        <% } else if (typeof altLink !== 'undefined' && altLink) { %>
+          <a href="<%= altLink.href %>"><%= altLink.label %></a>
+        <% } %>
+      </nav>
+    </div>
+  </header>
+  <main class="container">

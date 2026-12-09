@@ -1,24 +1,34 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>My Activity - TrustVault</title>
-</head>
-<body>
+<%- include('../partials/header', { title: 'My Activity', authenticated: true }) %>
+<section class="card">
   <h1>My Activity</h1>
-  <p>Note: Failed login attempts are not listed here because they occur before sign-in.</p>
+  <p class="alert-notice">Note: Failed login attempts are not listed here because they occur before sign-in.</p>
   <% if (entries.length === 0) { %>
     <p>No activity recorded yet.</p>
   <% } else { %>
-    <ul>
-      <% for (const e of entries) { %>
-        <li>#<%= e.seq %> — <%= e.createdAt %> — <%= e.action %><% if (e.documentId) { %> (document <%= e.documentId %>)<% } %></li>
-      <% } %>
-    </ul>
+    <table>
+      <thead>
+        <tr>
+          <th>Seq</th>
+          <th>Time</th>
+          <th>Action</th>
+          <th>Document</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const e of entries) { %>
+          <tr>
+            <td>#<%= e.seq %></td>
+            <td><%= e.createdAt %></td>
+            <td><%= e.action %></td>
+            <td><%= e.documentId || '-' %></td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
   <% } %>
   <% if (nextCursor) { %>
     <p><a href="/activity?cursor=<%= nextCursor %>&limit=<%= limit %>">Older entries</a></p>
   <% } %>
-  <p><a href="/documents">Back to documents</a></p>
-</body>
-</html>
+</section>
+<p><a href="/documents">Back to documents</a></p>
+<%- include('../partials/footer') %>

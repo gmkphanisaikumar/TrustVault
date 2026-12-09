@@ -1,76 +1,83 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title><%= doc.original_name %> - TrustVault</title>
-</head>
-<body>
+<%- include('../partials/header', { title: doc.original_name, authenticated: true }) %>
+<section class="card">
   <h1><%= doc.original_name %></h1>
   <% if (notice) { %>
-    <p role="status"><%= notice %></p>
+    <p role="status" class="alert-notice"><%= notice %></p>
   <% } %>
   <p>Type: <%= doc.mime_type %></p>
   <p>Size: <%= doc.size_bytes %> bytes</p>
   <p>Your access: <%= accessLevel %></p>
 
-  <div>
+  <div class="actions-row">
     <% if (canViewInline) { %>
-      <a href="/documents/<%= doc.id %>/view">View</a>
+      <a href="/documents/<%= doc.id %>/view" class="btn">View</a>
     <% } %>
     <% if (canDownload) { %>
-      <a href="/documents/<%= doc.id %>/download">Download</a>
+      <a href="/documents/<%= doc.id %>/download" class="btn btn-secondary">Download</a>
     <% } %>
     <% if (canReadAudit) { %>
-      <a href="/documents/<%= doc.id %>/audit">Audit Log</a>
+      <a href="/documents/<%= doc.id %>/audit" class="btn btn-secondary">Audit Log</a>
     <% } %>
   </div>
 
   <% if (canDelete) { %>
     <form method="POST" action="/documents/<%= doc.id %>/delete">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <button type="submit">Delete Document</button>
+      <button type="submit" class="btn-danger">Delete Document</button>
     </form>
   <% } %>
+</section>
 
-  <% if (canShare) { %>
-    <section>
-      <h2>Sharing</h2>
-      <form method="POST" action="/documents/<%= doc.id %>/share">
-        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-        <div>
-          <label for="email">User Email</label>
-          <input id="email" name="email" type="email" required maxlength="254">
-        </div>
-        <div>
-          <label for="level">Permission</label>
-          <select id="level" name="level">
-            <option value="view">View</option>
-            <option value="download">Download</option>
-          </select>
-        </div>
-        <button type="submit">Share</button>
-      </form>
+<% if (canShare) { %>
+  <section class="card">
+    <h2>Sharing</h2>
+    <form method="POST" action="/documents/<%= doc.id %>/share">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="form-group">
+        <label for="email">User Email</label>
+        <input id="email" name="email" type="email" required maxlength="254">
+      </div>
+      <div class="form-group">
+        <label for="level">Permission</label>
+        <select id="level" name="level">
+          <option value="view">View</option>
+          <option value="download">Download</option>
+        </select>
+      </div>
+      <button type="submit">Share</button>
+    </form>
 
-      <h3>Shared with</h3>
-      <% if (grantees.length === 0) { %>
-        <p>Not shared with anyone yet.</p>
-      <% } else { %>
-        <ul>
+    <h3>Shared with</h3>
+    <% if (grantees.length === 0) { %>
+      <p>Not shared with anyone yet.</p>
+    <% } else { %>
+      <table>
+        <thead>
+          <tr>
+            <th>User</th>
+            <th>Permission</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
           <% for (const g of grantees) { %>
-            <li>
-              <%= g.email %> (<%= g.level %>)
-              <form method="POST" action="/documents/<%= doc.id %>/revoke" style="display:inline">
-                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                <input type="hidden" name="userId" value="<%= g.user_id %>">
-                <button type="submit">Revoke</button>
-              </form>
-            </li>
+            <tr>
+              <td><%= g.email %></td>
+              <td><%= g.level %></td>
+              <td>
+                <form method="POST" action="/documents/<%= doc.id %>/revoke" class="inline-form">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <input type="hidden" name="userId" value="<%= g.user_id %>">
+                  <button type="submit" class="btn-danger btn-sm">Revoke</button>
+                </form>
+              </td>
+            </tr>
           <% } %>
-        </ul>
-      <% } %>
-    </section>
-  <% } %>
+        </tbody>
+      </table>
+    <% } %>
+  </section>
+<% } %>
 
-  <p><a href="/documents">Back to documents</a></p>
-</body>
-</html>
+<p><a href="/documents">Back to documents</a></p>
+<%- include('../partials/footer') %>
