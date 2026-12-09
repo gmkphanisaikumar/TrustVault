@@ -8,6 +8,7 @@ const rateLimit = require('express-rate-limit');
 const { getPool } = require('./db');
 const { createAuthRouter } = require('./routes/auth');
 const { requireLogin } = require('./middleware/auth');
+const { sendNotFound } = require('./authz');
 
 const DEV_DEFAULT_SECRET = 'change-me-to-a-long-random-secret';
 
@@ -86,6 +87,8 @@ function createApp(pool = getPool(), options = {}) {
   app.get('/', requireLogin(pool), (req, res) => {
     res.status(200).send(`Logged in as ${req.user.email}`);
   });
+
+  app.use((req, res) => sendNotFound(res));
 
   return app;
 }

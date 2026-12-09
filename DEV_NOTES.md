@@ -46,3 +46,14 @@
 ### Assumptions
 - `login_failed` logs `{ email }` only when `email` passes email validation (capped at 254 chars), otherwise `{}`.
 - `requireLogin` queries `users` on every request and destroys the session if the user row no longer exists.
+
+## Stage 4
+
+### Mistakes Made or Fixed
+- Built `src/authz.js` with `authorize()`, `denyAndLog()`, `sendNotFound()`, and `withAuthorizedDocument()` (which owns `BEGIN`, `authorize`, `denyAndLog` + `COMMIT` + `sendNotFound` on denial, `ROLLBACK` on throw, and `client.release()` in `finally`).
+- `authorize()` validates `userId` and `documentId` as UUID strings before querying PostgreSQL, checks `is_owner` (`d.owner_id = $2`) before `permission_level`, and denies all actions on soft-deleted documents except `read_audit` by the owner.
+- `sendNotFound` is also used as the app-wide unmatched-route handler in `src/app.js`.
+
+### Known Limits
+- **In-flight revoke window**: A request that has already passed `authorize()` and is mid-stream (e.g., reading/streaming bytes) when a revoke commits will complete; the revoke takes effect immediately on the next request.
+- **Unbounded `access_denied` rows**: Until document routes are rate-limited, repeated unauthorized requests can append unbounded `access_denied` entries to `audit_log`.
