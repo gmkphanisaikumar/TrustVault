@@ -107,35 +107,63 @@ async function denyAndLog(client, { actorUserId, documentId, attemptedAction }) 
   });
 }
 
-function withAuthorizedDocument(pool, action, handler, { denyAndLogFn = denyAndLog, routeName } = {}) {
+function withAuthorizedDocument(pool, action, handler, { denyAndLogFn, routeName } = {}) {
+  const effectiveDenyAndLog =
+    process.env.NODE_ENV === 'test' && typeof denyAndLogFn === 'function'
+      ? denyAndLogFn
+      : denyAndLog;
   if (routeName) {
     authorizedRouteRegistry.push({ routeName, action });
   }
 
   return async (req, res) => {
     const client = await pool.connect();
+    let txOpen = false;
     try {
       await client.query('BEGIN');
+      txOpen = true;
       const auth = await authorize(client, req.user && req.user.id, req.params.id, action);
 
       if (!auth.allowed) {
-        await denyAndLogFn(client, {
+        await effectiveDenyAndLog(client, {
           actorUserId: req.user ? req.user.id : null,
           documentId: req.params.id,
           attemptedAction: action,
         });
         await client.query('COMMIT');
+        txOpen = false;
         return sendNotFound(res);
       }
 
-      return await handler(req, res, { client, auth });
+      const result = await handler(req, { client, auth });
+      await client.query('COMMIT');
+      txOpen = false;
+
+      if (result && result.headers) {
+        res.set(result.headers);
+      }
+      if (result && result.redirect) {
+        return res.redirect(result.status || 302, result.redirect);
+      }
+      if (result && result.render) {
+        return res.status(result.status || 200).render(result.render.view, result.render.locals || {});
+      }
+      const status = (result && result.status) || 200;
+      const body = result && result.body !== undefined ? result.body : '';
+      return res.status(status).send(body);
     } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
+      if (txOpen) {
+        await client.query('ROLLBACK').catch(() => {});
+        txOpen = false;
+      }
       if (!res.headersSent) {
         return res.status(500).type('text/plain').send('Internal Server Error');
       }
       return undefined;
     } finally {
+      if (txOpen) {
+        await client.query('ROLLBACK').catch(() => {});
+      }
       client.release();
     }
   };

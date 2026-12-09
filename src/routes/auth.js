@@ -15,7 +15,9 @@ function isValidEmail(email) {
   return email.length > 0 && email.length <= 254 && EMAIL_REGEX.test(email);
 }
 
-function createAuthRouter(pool, { recordFn = record, authLimiter } = {}) {
+function createAuthRouter(pool, { recordFn, authLimiter } = {}) {
+  const effectiveRecord =
+    process.env.NODE_ENV === 'test' && typeof recordFn === 'function' ? recordFn : record;
   const router = express.Router();
   const limitMiddleware = authLimiter || ((req, res, next) => next());
 
@@ -54,7 +56,7 @@ function createAuthRouter(pool, { recordFn = record, authLimiter } = {}) {
       user = rows[0];
 
       // Audit entry commits before the session is issued.
-      await recordFn(client, {
+      await effectiveRecord(client, {
         actorUserId: user.id,
         action: 'signup',
         details: {},
@@ -120,7 +122,7 @@ function createAuthRouter(pool, { recordFn = record, authLimiter } = {}) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        await recordFn(client, {
+        await effectiveRecord(client, {
           actorUserId: null,
           action: 'login_failed',
           details: failedDetails,
@@ -146,7 +148,7 @@ function createAuthRouter(pool, { recordFn = record, authLimiter } = {}) {
     try {
       await client.query('BEGIN');
       // Audit entry commits before the session is issued.
-      await recordFn(client, {
+      await effectiveRecord(client, {
         actorUserId: user.id,
         action: 'login',
         details: {},
@@ -180,7 +182,7 @@ function createAuthRouter(pool, { recordFn = record, authLimiter } = {}) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      await recordFn(client, {
+      await effectiveRecord(client, {
         actorUserId: req.user.id,
         action: 'logout',
         details: {},

@@ -234,10 +234,7 @@ describe('Stage 4: Authorisation Module (src/authz.js)', () => {
     });
     app.get(
       '/docs/:id',
-      withAuthorizedDocument(pool, 'view', async (req, res, { client }) => {
-        await client.query('COMMIT');
-        return res.status(200).send('ok');
-      })
+      withAuthorizedDocument(pool, 'view', async () => ({ status: 200, body: 'ok' }))
     );
 
     const causes = [
@@ -282,10 +279,7 @@ describe('Stage 4: Authorisation Module (src/authz.js)', () => {
       withAuthorizedDocument(
         pool,
         'view',
-        async (req, res, { client }) => {
-          await client.query('COMMIT');
-          return res.status(200).send('ok');
-        },
+        async () => ({ status: 200, body: 'ok' }),
         {
           denyAndLogFn: async () => {
             throw new Error('audit failure');
@@ -309,7 +303,7 @@ describe('Stage 4: Authorisation Module (src/authz.js)', () => {
     });
     app.get(
       '/docs/:id',
-      withAuthorizedDocument(pool, 'view', async (req, res, { client }) => {
+      withAuthorizedDocument(pool, 'view', async (req, { client }) => {
         await client.query(
           "INSERT INTO users (email, password_hash) VALUES ('should-rollback@example.com', 'h')"
         );
@@ -324,5 +318,74 @@ describe('Stage 4: Authorisation Module (src/authz.js)', () => {
       "SELECT * FROM users WHERE email = 'should-rollback@example.com'"
     );
     assert.equal(rows.length, 0);
+  });
+
+  it('commits a successful handler writes, sends result after commit, and leaves no open transaction', async () => {
+    const app = express();
+    app.use((req, res, next) => {
+      req.user = { id: ownerId };
+      next();
+    });
+    app.get(
+      '/docs/:id',
+      withAuthorizedDocument(pool, 'view', async (req, { client }) => {
+        await client.query(
+          "INSERT INTO users (email, password_hash) VALUES ('persisted@example.com', 'h')"
+        );
+        return { status: 200, body: 'handler-success' };
+      })
+    );
+
+    const res = await request(app).get(`/docs/${docId}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.text, 'handler-success');
+
+    const { rows } = await pool.query(
+      "SELECT * FROM users WHERE email = 'persisted@example.com'"
+    );
+    assert.equal(rows.length, 1);
+
+    // Verify no open transaction remains on the pooled connection
+    const client = await pool.connect();
+    try {
+      const { rows: txRows } = await client.query('SELECT txid_current_if_assigned() AS txid');
+      assert.equal(txRows[0].txid, null);
+    } finally {
+      client.release();
+    }
+  });
+
+  it('returns 500 and no handler body when COMMIT fails', async () => {
+    const wrappedPool = {
+      connect: async () => {
+        const realClient = await pool.connect();
+        const origQuery = realClient.query.bind(realClient);
+        realClient.query = async (sql, params) => {
+          if (sql === 'COMMIT') {
+            throw new Error('simulated commit failure');
+          }
+          return origQuery(sql, params);
+        };
+        return realClient;
+      },
+    };
+
+    const app = express();
+    app.use((req, res, next) => {
+      req.user = { id: ownerId };
+      next();
+    });
+    app.get(
+      '/docs/:id',
+      withAuthorizedDocument(wrappedPool, 'view', async () => ({
+        status: 200,
+        body: 'should-not-be-sent',
+      }))
+    );
+
+    const res = await request(app).get(`/docs/${docId}`);
+    assert.equal(res.status, 500);
+    assert.equal(res.text, 'Internal Server Error');
+    assert.ok(!res.text.includes('should-not-be-sent'));
   });
 });

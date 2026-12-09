@@ -1,3 +1,5 @@
+process.env.NODE_ENV = 'test';
+
 function getValidatedTestDatabaseUrl(
   testDbUrl = process.env.TEST_DATABASE_URL,
   prodDbUrl = process.env.DATABASE_URL
