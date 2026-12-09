@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title><%= doc.original_name %> - TrustVault</title>
+</head>
+<body>
+  <h1><%= doc.original_name %></h1>
+  <p>Type: <%= doc.mime_type %></p>
+  <p>Size: <%= doc.size_bytes %> bytes</p>
+  <p>Your access: <%= accessLevel %></p>
+
+  <% if (canShare) { %>
+    <section>
+      <h2>Sharing</h2>
+      <p>Share controls will be available here.</p>
+    </section>
+  <% } %>
+
+  <p><a href="/documents">Back to documents</a></p>
+</body>
+</html>

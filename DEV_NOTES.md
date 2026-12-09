@@ -57,3 +57,15 @@
 ### Known Limits
 - **In-flight revoke window**: A request that has already passed `authorize()` and is mid-stream (e.g., reading/streaming bytes) when a revoke commits will complete; the revoke takes effect immediately on the next request.
 - **Unbounded `access_denied` rows**: Until document routes are rate-limited, repeated unauthorized requests can append unbounded `access_denied` entries to `audit_log`.
+- Refactored `withAuthorizedDocument` so the wrapper owns `COMMIT` on the success path, handlers return a response descriptor (`{ status, headers, body, render, redirect }`) instead of writing to `res` before commit, `COMMIT` failures roll back and return `500`, and `finally` rolls back any still-open transaction before `client.release()`.
+
+## Stage 5
+
+### Mistakes Made or Fixed
+- Scoped the CSRF exemption in `src/app.js` to exact `POST /documents` only so `multer` can parse `_csrf` before `csrfSynchronisedProtection` runs; all other `POST /documents/...` routes still go through global CSRF protection.
+- Added `Cache-Control: no-store` on all authenticated `/documents` responses.
+- Applied per-user rate limits on `/documents` (`300` per 15 min) and `POST /documents` (`20` per hour), keyed by `req.user.id`.
+
+### Known Limits & Notes for Stage 7
+- **Plain text is a catch-all type**: `detectMimeType` classifies any NUL-free valid UTF-8 buffer that isn't PDF/PNG/JPEG/GIF/WebP as `text/plain`. Stage 7 **must** always serve the DB-stored `mime_type` with `X-Content-Type-Options: nosniff` and a strict sandbox `Content-Security-Policy` so HTML/SVG/JS inside `text/plain` can never execute.
+- **In-memory rate limiting & many accounts**: `express-rate-limit` uses an in-memory store (resets on restart, per-instance) and per-user keying does not stop an attacker who creates many accounts.

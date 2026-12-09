@@ -7,6 +7,7 @@ const { csrfSync } = require('csrf-sync');
 const rateLimit = require('express-rate-limit');
 const { getPool } = require('./db');
 const { createAuthRouter } = require('./routes/auth');
+const { createDocumentsRouter } = require('./routes/documents');
 const { requireLogin } = require('./middleware/auth');
 const { sendNotFound } = require('./authz');
 
@@ -65,10 +66,17 @@ function createApp(pool = getPool(), options = {}) {
     getTokenFromRequest: (req) => req.body && req.body._csrf,
   });
 
-  app.use(csrfSynchronisedProtection);
+  app.use((req, res, next) => {
+    if (req.method === 'POST' && req.path === '/documents') {
+      return next();
+    }
+    return csrfSynchronisedProtection(req, res, next);
+  });
 
   app.use((req, res, next) => {
-    res.locals.csrfToken = req.csrfToken();
+    if (typeof req.csrfToken === 'function') {
+      res.locals.csrfToken = req.csrfToken();
+    }
     next();
   });
 
@@ -82,7 +90,38 @@ function createApp(pool = getPool(), options = {}) {
       // Keyed by req.ip (real client IP via trust proxy); no per-email limit.
     });
 
+  const docLimiter =
+    options.docLimiter ||
+    rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 300,
+      standardHeaders: true,
+      legacyHeaders: false,
+      validate: { keyGeneratorIpFallback: false },
+      keyGenerator: (req) => (req.user ? req.user.id : req.ip),
+    });
+
+  const uploadLimiter =
+    options.uploadLimiter ||
+    rateLimit({
+      windowMs: 60 * 60 * 1000,
+      max: 20,
+      standardHeaders: true,
+      legacyHeaders: false,
+      validate: { keyGeneratorIpFallback: false },
+      keyGenerator: (req) => (req.user ? req.user.id : req.ip),
+    });
+
   app.use(createAuthRouter(pool, { recordFn: options.recordFn, authLimiter }));
+  app.use(
+    '/documents',
+    createDocumentsRouter(pool, {
+      recordFn: options.recordFn,
+      csrfProtection: csrfSynchronisedProtection,
+      docLimiter,
+      uploadLimiter,
+    })
+  );
 
   app.get('/', requireLogin(pool), (req, res) => {
     res.status(200).send(`Logged in as ${req.user.email}`);
