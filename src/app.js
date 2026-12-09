@@ -112,6 +112,17 @@ function createApp(pool = getPool(), options = {}) {
       keyGenerator: (req) => (req.user ? req.user.id : req.ip),
     });
 
+  const shareLimiter =
+    options.shareLimiter ||
+    rateLimit({
+      windowMs: 60 * 60 * 1000,
+      max: 20,
+      standardHeaders: true,
+      legacyHeaders: false,
+      validate: { keyGeneratorIpFallback: false },
+      keyGenerator: (req) => (req.user ? req.user.id : req.ip),
+    });
+
   app.use(createAuthRouter(pool, { recordFn: options.recordFn, authLimiter }));
   app.use(
     '/documents',
@@ -120,6 +131,7 @@ function createApp(pool = getPool(), options = {}) {
       csrfProtection: csrfSynchronisedProtection,
       docLimiter,
       uploadLimiter,
+      shareLimiter,
     })
   );
 

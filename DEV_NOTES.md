@@ -69,3 +69,13 @@
 ### Known Limits & Notes for Stage 7
 - **Plain text is a catch-all type**: `detectMimeType` classifies any NUL-free valid UTF-8 buffer that isn't PDF/PNG/JPEG/GIF/WebP as `text/plain`. Stage 7 **must** always serve the DB-stored `mime_type` with `X-Content-Type-Options: nosniff` and a strict sandbox `Content-Security-Policy` so HTML/SVG/JS inside `text/plain` can never execute.
 - **In-memory rate limiting & many accounts**: `express-rate-limit` uses an in-memory store (resets on restart, per-instance) and per-user keying does not stop an attacker who creates many accounts.
+
+## Stage 6
+
+### Mistakes Made or Fixed
+- `POST /documents/:id/share` and `POST /documents/:id/revoke` acquire `SELECT id FROM documents WHERE id = $1 AND deleted_at IS NULL FOR UPDATE` inside `withAuthorizedDocument` to serialize concurrent sharing changes on a document.
+- `shareLimiter` (20/hour per user) is required at router creation (`createDocumentsRouter`).
+- Grantee list query runs on the wrapper's transaction `client` and only when `shareAuth.allowed` is true.
+
+### Assumptions
+- **No-op shares and owner-side validation failures are not audited**: Submitting a share for the exact same user and level redirects with `"Already shared at that level."` without writing a duplicate `share` entry; revoking a non-existent grant returns `400` without writing a `revoke` entry.

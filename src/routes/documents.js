@@ -1,8 +1,10 @@
 const express = require('express');
 const multer = require('multer');
 const { record } = require('../audit');
-const { authorize, withAuthorizedDocument } = require('../authz');
+const { authorize, isValidUuid, withAuthorizedDocument } = require('../authz');
 const { requireLogin } = require('../middleware/auth');
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
@@ -95,7 +97,7 @@ function detectMimeType(buffer) {
 
 function createDocumentsRouter(
   pool,
-  { recordFn, csrfProtection, docLimiter, uploadLimiter } = {}
+  { recordFn, csrfProtection, docLimiter, uploadLimiter, shareLimiter } = {}
 ) {
   if (typeof csrfProtection !== 'function') {
     throw new Error('csrfProtection middleware is required');
@@ -106,6 +108,9 @@ function createDocumentsRouter(
   if (typeof uploadLimiter !== 'function') {
     throw new Error('uploadLimiter middleware is required');
   }
+  if (typeof shareLimiter !== 'function') {
+    throw new Error('shareLimiter middleware is required');
+  }
 
   const effectiveRecord =
     process.env.NODE_ENV === 'test' && typeof recordFn === 'function' ? recordFn : record;
@@ -113,6 +118,7 @@ function createDocumentsRouter(
   const router = express.Router();
   const limitDoc = docLimiter;
   const limitUpload = uploadLimiter;
+  const limitShare = shareLimiter;
   const csrfCheck = csrfProtection;
 
   const upload = multer({
@@ -223,6 +229,18 @@ function createDocumentsRouter(
         const doc = rows[0];
         // UI hint only; never calls denyAndLog or the wrapper.
         const shareAuth = await authorize(client, req.user.id, doc.id, 'share');
+        let grantees = [];
+        if (shareAuth.allowed) {
+          const { rows: granteeRows } = await client.query(
+            `SELECT p.user_id, u.email, p.level, p.created_at
+             FROM permissions p
+             JOIN users u ON u.id = p.user_id
+             WHERE p.document_id = $1
+             ORDER BY p.created_at ASC`,
+            [doc.id]
+          );
+          grantees = granteeRows;
+        }
 
         return {
           status: 200,
@@ -232,11 +250,154 @@ function createDocumentsRouter(
               doc,
               canShare: shareAuth.allowed,
               accessLevel: auth.level,
+              grantees,
+              notice: req.query.notice === 'already_shared' ? 'Already shared at that level.' : null,
             },
           },
         };
       },
       { routeName: 'GET /documents/:id' }
+    )
+  );
+
+  router.post(
+    '/:id/share',
+    limitShare,
+    withAuthorizedDocument(
+      pool,
+      'share',
+      async (req, { client }) => {
+        const rawEmail = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+        const level = req.body.level;
+
+        if (!rawEmail || rawEmail.length > 254 || !EMAIL_REGEX.test(rawEmail)) {
+          return {
+            status: 400,
+            headers: { 'Content-Type': 'text/plain' },
+            body: 'Please enter a valid email address.',
+          };
+        }
+        if (level !== 'view' && level !== 'download') {
+          return {
+            status: 400,
+            headers: { 'Content-Type': 'text/plain' },
+            body: 'Invalid permission level.',
+          };
+        }
+
+        await client.query(
+          'SELECT id FROM documents WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+          [req.params.id]
+        );
+
+        const { rows: userRows } = await client.query(
+          'SELECT id FROM users WHERE email = $1',
+          [rawEmail]
+        );
+        if (userRows.length === 0) {
+          return {
+            status: 400,
+            headers: { 'Content-Type': 'text/plain' },
+            body: 'No account found for that email address.',
+          };
+        }
+
+        const targetUserId = userRows[0].id;
+        if (targetUserId === req.user.id) {
+          return {
+            status: 400,
+            headers: { 'Content-Type': 'text/plain' },
+            body: 'You already own this document.',
+          };
+        }
+
+        const { rows: existingRows } = await client.query(
+          'SELECT level FROM permissions WHERE document_id = $1 AND user_id = $2',
+          [req.params.id, targetUserId]
+        );
+        const existingLevel = existingRows[0] ? existingRows[0].level : null;
+
+        if (existingLevel === level) {
+          return {
+            status: 302,
+            redirect: `/documents/${req.params.id}?notice=already_shared`,
+          };
+        }
+
+        await client.query(
+          `INSERT INTO permissions (document_id, user_id, level, granted_by)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (document_id, user_id)
+           DO UPDATE SET level = EXCLUDED.level, granted_by = EXCLUDED.granted_by`,
+          [req.params.id, targetUserId, level, req.user.id]
+        );
+
+        const details = existingLevel
+          ? { targetUserId, level, previousLevel: existingLevel }
+          : { targetUserId, level };
+
+        await effectiveRecord(client, {
+          actorUserId: req.user.id,
+          action: 'share',
+          documentId: req.params.id,
+          details,
+        });
+
+        return {
+          status: 302,
+          redirect: `/documents/${req.params.id}`,
+        };
+      },
+      { routeName: 'POST /documents/:id/share' }
+    )
+  );
+
+  router.post(
+    '/:id/revoke',
+    withAuthorizedDocument(
+      pool,
+      'revoke',
+      async (req, { client }) => {
+        const targetUserId = req.body.userId;
+        if (!isValidUuid(targetUserId)) {
+          return {
+            status: 400,
+            headers: { 'Content-Type': 'text/plain' },
+            body: 'Invalid user.',
+          };
+        }
+
+        await client.query(
+          'SELECT id FROM documents WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+          [req.params.id]
+        );
+
+        const { rows: deletedRows } = await client.query(
+          'DELETE FROM permissions WHERE document_id = $1 AND user_id = $2 RETURNING level',
+          [req.params.id, targetUserId]
+        );
+
+        if (deletedRows.length === 0) {
+          return {
+            status: 400,
+            headers: { 'Content-Type': 'text/plain' },
+            body: 'No active share found for that user.',
+          };
+        }
+
+        await effectiveRecord(client, {
+          actorUserId: req.user.id,
+          action: 'revoke',
+          documentId: req.params.id,
+          details: { targetUserId, previousLevel: deletedRows[0].level },
+        });
+
+        return {
+          status: 302,
+          redirect: `/documents/${req.params.id}`,
+        };
+      },
+      { routeName: 'POST /documents/:id/revoke' }
     )
   );
 
