@@ -47,7 +47,7 @@ No admin role exists by design, so there is no all-powerful account to attack.
 3. **App connects as table owner**: The application's `DATABASE_URL` role owns the tables.
 4. **In-flight revoke window**: A request that has already passed `authorize()` and is mid-response when a revoke commits will complete; the next request is denied.
 5. **Unbounded `access_denied` rows**: Repeated unauthorized requests can append `access_denied` rows until per-user rate limits kick in.
-6. **Per-IP-only login/signup rate limits & in-memory limiter state**: `express-rate-limit` uses an in-memory store (resets on restart, per-instance) and `X-Forwarded-For` can be spoofed to dodge IP limits if deployed without a trusted reverse proxy stripping/overwriting it.
+6. **Per-IP-only login/signup rate limits & in-memory limiter state**: `express-rate-limit` uses an in-memory store (resets on restart, per-instance), and there is no per-email login limit. With `trust proxy: 1`, `X-Forwarded-For` can be rotated to bypass the per-IP limiter when the app is directly reachable without a trusted reverse proxy; Render's proxy behaviour is untested until checked against the live URL.
 7. **`bcryptjs` vs native**: Uses pure-JS `bcryptjs` (slower than native `argon2`/`bcrypt`) to avoid Windows native build dependencies.
 8. **VIEW cannot stop screenshots or saving**: `VIEW` only prevents the server from serving a download; a browser can still save/screenshot rendered content.
 9. **No owner recovery**: No admin role exists by design, so if an owner loses access, their documents cannot be recovered.

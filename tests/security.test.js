@@ -443,4 +443,66 @@ describe('Stage 9: Security Verification Suite & Route Coverage', () => {
       assert.ok(testFiles.includes(m[1]), `Test "${m[1]}" in THREATS.md not found in tests/`);
     }
   });
+
+  it('X-Forwarded-For: fixed XFF hits 429 after 10 attempts, rotating XFF bypasses per-IP limiter, chain stays valid', async () => {
+    const app = createApp(pool);
+    const agent = request.agent(app);
+    const loginPage = await agent.get('/login');
+    const csrf = extractCsrfToken(loginPage.text);
+
+    // Control: fixed X-Forwarded-For hits 429 on 11th attempt
+    for (let i = 0; i < 10; i += 1) {
+      const res = await agent
+        .post('/login')
+        .set('X-Forwarded-For', '198.51.100.10')
+        .type('form')
+        .send({ _csrf: csrf, email: 'victim@example.com', password: 'wrong' });
+      assert.equal(res.status, 401);
+    }
+    const controlLimited = await agent
+      .post('/login')
+      .set('X-Forwarded-For', '198.51.100.10')
+      .type('form')
+      .send({ _csrf: csrf, email: 'victim@example.com', password: 'wrong' });
+    assert.equal(controlLimited.status, 429);
+
+    // Rotating X-Forwarded-For bypasses per-IP limiter when directly reachable
+    for (let i = 1; i <= 20; i += 1) {
+      const res = await agent
+        .post('/login')
+        .set('X-Forwarded-For', `203.0.113.${i}`)
+        .type('form')
+        .send({ _csrf: csrf, email: 'victim@example.com', password: 'wrong' });
+      assert.equal(res.status, 401);
+    }
+
+    const check = await verifyChain(pool);
+    assert.equal(check.ok, true);
+  });
+
+  it('500 error handler returns plain-text Internal Server Error with no stack or paths', async () => {
+    const app = createApp(pool);
+    const owner = await signupAndLogin(app, 'owner@example.com');
+
+    const origQuery = pool.query.bind(pool);
+    pool.query = async (sql, params) => {
+      if (typeof sql === 'string' && sql.includes('FROM documents') && sql.includes('WHERE owner_id')) {
+        throw new Error('DISTINCTIVE_DB_BOOM_98765');
+      }
+      return origQuery(sql, params);
+    };
+
+    try {
+      const res = await owner.get('/documents');
+      assert.equal(res.status, 500);
+      assert.match(res.headers['content-type'], /^text\/plain/);
+      assert.equal(res.text, 'Internal Server Error');
+      assert.ok(!res.text.includes('DISTINCTIVE_DB_BOOM_98765'));
+      assert.ok(!res.text.includes('at '));
+      assert.ok(!res.text.includes('node_modules'));
+      assert.ok(!res.text.includes('D:\\'));
+    } finally {
+      pool.query = origQuery;
+    }
+  });
 });
