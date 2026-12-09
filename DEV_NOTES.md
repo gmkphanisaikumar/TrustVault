@@ -79,3 +79,15 @@
 
 ### Assumptions
 - **No-op shares and owner-side validation failures are not audited**: Submitting a share for the exact same user and level redirects with `"Already shared at that level."` without writing a duplicate `share` entry; revoking a non-existent grant returns `400` without writing a `revoke` entry.
+
+## Stage 7
+
+### Mistakes Made or Fixed
+- Disabled Express `etag` (`app.set('etag', false)`) and omitted `Last-Modified` so conditional requests (`If-None-Match`) always receive `200` when authorized and `404` after revoke, never `304`.
+- Added explicit `router.head` handlers on `/:id/view` and `/:id/download` returning `405` with `Allow: GET` (no `authorize`, no audit entry).
+- Checked `mime_type` before reading `content` on `/view` so unsupported types (`application/octet-stream`) return `415` without reading file bytes or writing an audit entry.
+- Served `application/pdf` with `Content-Security-Policy: default-src 'none'` (no `sandbox`, which blocks Chrome's built-in PDF viewer), while keeping `sandbox; default-src 'none'` for `text/plain` and images.
+
+### Known Limits
+- **Memory bounds**: Each `/view` or `/download` loads up to 10 MB into memory per request; mitigated by `downloadLimiter` (60 per 15 min per user) and no Range request support.
+- **In-flight revoke window**: A request that has already passed `authorize()` and committed its `view`/`download` audit entry before a `revoke` commits will finish sending its buffered bytes; the next request is denied.

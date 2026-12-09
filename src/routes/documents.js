@@ -8,6 +8,26 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
+const INLINE_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'text/plain',
+]);
+
+function buildContentDispositionAttachment(filename) {
+  const asciiFallback = String(filename || 'download')
+    .replace(/[^\x20-\x7e]/g, '_')
+    .replace(/["\\;\r\n]/g, '_');
+  const rfc5987 = encodeURIComponent(String(filename || 'download')).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${rfc5987}`;
+}
+
 const LIST_OWNED_SQL = `
   SELECT id, original_name, mime_type, size_bytes, created_at
   FROM documents
@@ -97,7 +117,7 @@ function detectMimeType(buffer) {
 
 function createDocumentsRouter(
   pool,
-  { recordFn, csrfProtection, docLimiter, uploadLimiter, shareLimiter } = {}
+  { recordFn, csrfProtection, docLimiter, uploadLimiter, shareLimiter, downloadLimiter } = {}
 ) {
   if (typeof csrfProtection !== 'function') {
     throw new Error('csrfProtection middleware is required');
@@ -111,6 +131,9 @@ function createDocumentsRouter(
   if (typeof shareLimiter !== 'function') {
     throw new Error('shareLimiter middleware is required');
   }
+  if (typeof downloadLimiter !== 'function') {
+    throw new Error('downloadLimiter middleware is required');
+  }
 
   const effectiveRecord =
     process.env.NODE_ENV === 'test' && typeof recordFn === 'function' ? recordFn : record;
@@ -119,6 +142,7 @@ function createDocumentsRouter(
   const limitDoc = docLimiter;
   const limitUpload = uploadLimiter;
   const limitShare = shareLimiter;
+  const limitDownload = downloadLimiter;
   const csrfCheck = csrfProtection;
 
   const upload = multer({
@@ -229,6 +253,7 @@ function createDocumentsRouter(
         const doc = rows[0];
         // UI hint only; never calls denyAndLog or the wrapper.
         const shareAuth = await authorize(client, req.user.id, doc.id, 'share');
+        const downloadAuth = await authorize(client, req.user.id, doc.id, 'download');
         let grantees = [];
         if (shareAuth.allowed) {
           const { rows: granteeRows } = await client.query(
@@ -249,6 +274,8 @@ function createDocumentsRouter(
             locals: {
               doc,
               canShare: shareAuth.allowed,
+              canDownload: downloadAuth.allowed,
+              canViewInline: INLINE_MIME_TYPES.has(doc.mime_type),
               accessLevel: auth.level,
               grantees,
               notice: req.query.notice === 'already_shared' ? 'Already shared at that level.' : null,
@@ -398,6 +425,111 @@ function createDocumentsRouter(
         };
       },
       { routeName: 'POST /documents/:id/revoke' }
+    )
+  );
+
+  router.head('/:id/view', (req, res) => {
+    res.set('Allow', 'GET');
+    return res.status(405).type('text/plain').send('Method Not Allowed');
+  });
+
+  router.get(
+    '/:id/view',
+    limitDownload,
+    withAuthorizedDocument(
+      pool,
+      'view',
+      async (req, { client }) => {
+        const { rows: metaRows } = await client.query(
+          'SELECT mime_type, size_bytes FROM documents WHERE id = $1',
+          [req.params.id]
+        );
+        const meta = metaRows[0];
+
+        if (!INLINE_MIME_TYPES.has(meta.mime_type)) {
+          return {
+            status: 415,
+            headers: {
+              'Content-Type': 'text/plain; charset=utf-8',
+              'X-Content-Type-Options': 'nosniff',
+              'Cache-Control': 'no-store',
+            },
+            body: 'This file type cannot be viewed inline; please download it instead.',
+          };
+        }
+
+        const { rows: contentRows } = await client.query(
+          'SELECT content FROM documents WHERE id = $1',
+          [req.params.id]
+        );
+
+        await effectiveRecord(client, {
+          actorUserId: req.user.id,
+          action: 'view',
+          documentId: req.params.id,
+          details: { sizeBytes: meta.size_bytes, mimeType: meta.mime_type },
+        });
+
+        const contentType =
+          meta.mime_type === 'text/plain' ? 'text/plain; charset=utf-8' : meta.mime_type;
+        const csp =
+          meta.mime_type === 'application/pdf'
+            ? "default-src 'none'"
+            : "sandbox; default-src 'none'";
+
+        return {
+          status: 200,
+          headers: {
+            'Content-Type': contentType,
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Security-Policy': csp,
+            'Cache-Control': 'no-store',
+            'Content-Disposition': 'inline',
+          },
+          body: contentRows[0].content,
+        };
+      },
+      { routeName: 'GET /documents/:id/view' }
+    )
+  );
+
+  router.head('/:id/download', (req, res) => {
+    res.set('Allow', 'GET');
+    return res.status(405).type('text/plain').send('Method Not Allowed');
+  });
+
+  router.get(
+    '/:id/download',
+    limitDownload,
+    withAuthorizedDocument(
+      pool,
+      'download',
+      async (req, { client }) => {
+        const { rows } = await client.query(
+          'SELECT original_name, mime_type, size_bytes, content FROM documents WHERE id = $1',
+          [req.params.id]
+        );
+        const doc = rows[0];
+
+        await effectiveRecord(client, {
+          actorUserId: req.user.id,
+          action: 'download',
+          documentId: req.params.id,
+          details: { sizeBytes: doc.size_bytes, mimeType: doc.mime_type },
+        });
+
+        return {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'X-Content-Type-Options': 'nosniff',
+            'Cache-Control': 'no-store',
+            'Content-Disposition': buildContentDispositionAttachment(doc.original_name),
+          },
+          body: doc.content,
+        };
+      },
+      { routeName: 'GET /documents/:id/download' }
     )
   );
 

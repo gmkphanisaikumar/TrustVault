@@ -28,6 +28,7 @@ function createApp(pool = getPool(), options = {}) {
   // Trust reverse proxy in both dev and production so req.ip is the real client IP
   // and Secure cookies work behind Render/Railway proxies.
   app.set('trust proxy', 1);
+  app.set('etag', false);
   app.set('view engine', 'ejs');
   app.set('views', path.join(__dirname, 'views'));
 
@@ -123,6 +124,17 @@ function createApp(pool = getPool(), options = {}) {
       keyGenerator: (req) => (req.user ? req.user.id : req.ip),
     });
 
+  const downloadLimiter =
+    options.downloadLimiter ||
+    rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 60,
+      standardHeaders: true,
+      legacyHeaders: false,
+      validate: { keyGeneratorIpFallback: false },
+      keyGenerator: (req) => (req.user ? req.user.id : req.ip),
+    });
+
   app.use(createAuthRouter(pool, { recordFn: options.recordFn, authLimiter }));
   app.use(
     '/documents',
@@ -132,6 +144,7 @@ function createApp(pool = getPool(), options = {}) {
       docLimiter,
       uploadLimiter,
       shareLimiter,
+      downloadLimiter,
     })
   );
 

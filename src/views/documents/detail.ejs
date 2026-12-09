@@ -13,6 +13,15 @@
   <p>Size: <%= doc.size_bytes %> bytes</p>
   <p>Your access: <%= accessLevel %></p>
 
+  <div>
+    <% if (canViewInline) { %>
+      <a href="/documents/<%= doc.id %>/view">View</a>
+    <% } %>
+    <% if (canDownload) { %>
+      <a href="/documents/<%= doc.id %>/download">Download</a>
+    <% } %>
+  </div>
+
   <% if (canShare) { %>
     <section>
       <h2>Sharing</h2>
