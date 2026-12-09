@@ -96,7 +96,7 @@ describe('Stage 3: Authentication, Sessions, CSRF, Rate Limiting', () => {
     assert.ok(users[0].password_hash.startsWith('$2'));
 
     // Logout
-    const homeRes = await agent.get('/');
+    const homeRes = await agent.get('/documents');
     assert.equal(homeRes.status, 200);
     const loginPageBeforeLogout = await agent.get('/login');
     const logoutCsrf = extractCsrfToken(loginPageBeforeLogout.text);
@@ -243,7 +243,7 @@ describe('Stage 3: Authentication, Sessions, CSRF, Rate Limiting', () => {
       password: 'password123',
     });
 
-    const homeOk = await agent.get('/');
+    const homeOk = await agent.get('/documents');
     assert.equal(homeOk.status, 200);
 
     await pool.query('DELETE FROM users WHERE email = $1', ['temp@example.com']);
@@ -290,5 +290,51 @@ describe('Stage 3: Authentication, Sessions, CSRF, Rate Limiting', () => {
       if (prevSecret === undefined) delete process.env.SESSION_SECRET;
       else process.env.SESSION_SECRET = prevSecret;
     }
+  });
+
+  it('GET / redirects to /login when logged out (no audit entry) and /documents when logged in', async () => {
+    const app = createApp(pool);
+    const { rows: before } = await pool.query('SELECT COUNT(*) FROM audit_log');
+    const outRes = await request(app).get('/');
+    assert.equal(outRes.status, 302);
+    assert.equal(outRes.headers.location, '/login');
+    const { rows: after } = await pool.query('SELECT COUNT(*) FROM audit_log');
+    assert.equal(after[0].count, before[0].count);
+
+    const agent = request.agent(app);
+    const signupPage = await agent.get('/signup');
+    const csrf = extractCsrfToken(signupPage.text);
+    await agent.post('/signup').type('form').send({
+      _csrf: csrf,
+      email: 'home@example.com',
+      password: 'password123',
+    });
+
+    const inRes = await agent.get('/');
+    assert.equal(inRes.status, 302);
+    assert.equal(inRes.headers.location, '/documents');
+  });
+
+  it('rejects signup emails containing < > " \' & with 400, no user, no audit entry, and escaped output', async () => {
+    const app = createApp(pool);
+    const agent = request.agent(app);
+    const signupPage = await agent.get('/signup');
+    const csrf = extractCsrfToken(signupPage.text);
+
+    for (const ch of ['<', '>', '"', "'", '&']) {
+      const badEmail = `a${ch}b@example.com`;
+      const res = await agent.post('/signup').type('form').send({
+        _csrf: csrf,
+        email: badEmail,
+        password: 'password123',
+      });
+      assert.equal(res.status, 400);
+      assert.ok(!res.text.includes(badEmail));
+    }
+
+    const { rows: users } = await pool.query('SELECT * FROM users');
+    assert.equal(users.length, 0);
+    const { rows: logs } = await pool.query('SELECT * FROM audit_log');
+    assert.equal(logs.length, 0);
   });
 });

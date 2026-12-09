@@ -168,7 +168,7 @@ function createApp(pool = getPool(), options = {}) {
   app.use(createAuditRouter(pool, { activityLimiter, verifyLimiter }));
 
   app.get('/', requireLogin(pool), (req, res) => {
-    res.status(200).send(`Logged in as ${req.user.email}`);
+    res.redirect('/documents');
   });
 
   app.use((req, res) => sendNotFound(res));
