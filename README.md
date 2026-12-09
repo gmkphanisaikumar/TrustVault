@@ -16,6 +16,8 @@ TrustVault is a secure document-sharing web application built with Node.js, Expr
    ```bash
    cp .env.example .env
    ```
+   The passwords in .env.example are placeholders. Replace the password in both DATABASE_URL and TEST_DATABASE_URL with your local Postgres password. .env is loaded automatically, so you don't need to export variables in your shell.
+   
 2. Create the development and test databases in PostgreSQL:
    ```sql
    CREATE DATABASE trustvault;
