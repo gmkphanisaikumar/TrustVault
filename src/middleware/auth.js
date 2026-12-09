@@ -18,6 +18,7 @@ function requireLogin(pool) {
       }
 
       req.user = { id: rows[0].id, email: rows[0].email };
+      res.locals.userEmail = rows[0].email;
       return next();
     } catch (err) {
       return next(err);

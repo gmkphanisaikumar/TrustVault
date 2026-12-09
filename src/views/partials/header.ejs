@@ -15,6 +15,9 @@
           <a href="/documents">My documents</a>
           <a href="/activity">My activity</a>
           <a href="/audit/verify">Check audit chain</a>
+          <% if (typeof userEmail !== 'undefined' && userEmail) { %>
+            <span class="user-email"><%= userEmail %></span>
+          <% } %>
           <% if (typeof csrfToken !== 'undefined' && csrfToken) { %>
             <form method="POST" action="/logout" class="inline-form">
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">

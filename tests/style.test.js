@@ -1,5 +1,8 @@
 require('dotenv').config();
 
+const fs = require('node:fs');
+const path = require('node:path');
+const ejs = require('ejs');
 const { describe, it, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const request = require('supertest');
@@ -102,7 +105,21 @@ describe('Styling & Static Asset Security', () => {
       assert.ok(!res.text.includes('<script'));
       assert.ok(res.text.includes('action="/logout"'));
       assert.ok(res.text.includes('Check audit chain'));
+      assert.ok(res.text.includes('style@example.com'));
       assert.ok(!res.text.includes('href="/logout"'));
     }
+  });
+
+  it('escapes userEmail in partials/header.ejs', async () => {
+    const headerPath = path.join(__dirname, '..', 'src', 'views', 'partials', 'header.ejs');
+    const template = fs.readFileSync(headerPath, 'utf8');
+    const html = ejs.render(template, {
+      title: 'Test',
+      authenticated: true,
+      userEmail: '<b>x</b>@example.com',
+      csrfToken: 'tok',
+    });
+    assert.ok(html.includes('&lt;b&gt;x&lt;/b&gt;@example.com'));
+    assert.ok(!html.includes('<b>x</b>'));
   });
 });

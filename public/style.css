@@ -61,6 +61,11 @@ body {
   margin: 0;
 }
 
+.user-email {
+  color: #475569;
+  font-size: 0.875rem;
+}
+
 .card {
   background-color: #ffffff;
   border: 1px solid #e2e8f0;
