@@ -5,6 +5,7 @@ const { authorize, isValidUuid, withAuthorizedDocument } = require('../authz');
 const { requireLogin } = require('../middleware/auth');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const FORBIDDEN_EMAIL_CHARS = /[<>"'`\\&\x00-\x1f\x7f]/;
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
@@ -327,7 +328,12 @@ function createDocumentsRouter(
         const rawEmail = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
         const level = req.body.level;
 
-        if (!rawEmail || rawEmail.length > 254 || !EMAIL_REGEX.test(rawEmail)) {
+        if (
+          !rawEmail ||
+          rawEmail.length > 254 ||
+          !EMAIL_REGEX.test(rawEmail) ||
+          FORBIDDEN_EMAIL_CHARS.test(rawEmail)
+        ) {
           return {
             status: 400,
             headers: { 'Content-Type': 'text/plain' },

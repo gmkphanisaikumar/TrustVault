@@ -4,6 +4,7 @@ const { record } = require('../audit');
 const { requireLogin } = require('../middleware/auth');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const FORBIDDEN_EMAIL_CHARS = /[<>"'`\\&\x00-\x1f\x7f]/;
 const DUMMY_HASH = bcrypt.hashSync('dummy-password-for-timing-equalization', 10);
 
 function normalizeEmail(raw) {
@@ -12,7 +13,12 @@ function normalizeEmail(raw) {
 }
 
 function isValidEmail(email) {
-  return email.length > 0 && email.length <= 254 && EMAIL_REGEX.test(email);
+  return (
+    email.length > 0 &&
+    email.length <= 254 &&
+    EMAIL_REGEX.test(email) &&
+    !FORBIDDEN_EMAIL_CHARS.test(email)
+  );
 }
 
 function createAuthRouter(pool, { recordFn, authLimiter } = {}) {
